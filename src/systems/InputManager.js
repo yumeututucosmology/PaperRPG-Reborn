@@ -16,29 +16,49 @@ export class InputManager {
             'Enter': 'A',
             'ShiftLeft': 'B', 'ShiftRight': 'B', 'Shift': 'B',
             'Backspace': 'Start',
-            'KeyE': 'Switch'
+            'KeyE': 'Switch',
+            'Escape': 'Select'
         };
 
         this.mapping = { ...this.defaultMapping };
         this.loadConfig(); // Load saved config if exists
 
         window.addEventListener('keydown', (e) => {
-            if (!this.liveKeys[e.code]) {
-                this.pressTimes[e.code] = performance.now();
-            }
             this.liveKeys[e.code] = true;
             this.liveKeys[e.key] = true; // Also track logical key
         });
         window.addEventListener('keyup', (e) => {
             this.liveKeys[e.code] = false;
             this.liveKeys[e.key] = false;
-            delete this.pressTimes[e.code];
         });
     }
 
     update() {
         this.prevKeys = { ...this.keys };
         this.keys = { ...this.liveKeys };
+        this.pollGamepads();
+        this.updatePressState();
+    }
+
+    updatePressState() {
+        const now = performance.now();
+        // Check all mapped keys to update pressTimes
+        // We iterate mapping so we cover all actions we care about
+        const checkedCodes = new Set();
+
+        for (const code of Object.keys(this.mapping)) {
+            if (checkedCodes.has(code)) continue;
+            checkedCodes.add(code);
+
+            const pressed = this.keys[code];
+            const prevPressed = this.prevKeys[code];
+
+            if (pressed && !prevPressed) {
+                this.pressTimes[code] = now;
+            } else if (!pressed && prevPressed) {
+                delete this.pressTimes[code];
+            }
+        }
     }
 
     isDown(action) {
@@ -53,7 +73,9 @@ export class InputManager {
         for (const [code, mappedAction] of Object.entries(this.mapping)) {
             if (mappedAction === action) {
                 // Check both raw code and processed key if needed, mostly code is enough
-                if (this.keys[code] && !this.prevKeys[code]) return true;
+                if (this.keys[code] && !this.prevKeys[code]) {
+                    return true;
+                }
             }
         }
         return false;
@@ -62,7 +84,7 @@ export class InputManager {
     isJustReleased(action) {
         for (const [code, mappedAction] of Object.entries(this.mapping)) {
             if (mappedAction === action) {
-                if (!this.liveKeys[code] && this.prevKeys[code]) return true;
+                if (!this.keys[code] && this.prevKeys[code]) return true;
             }
         }
         return false;
@@ -71,7 +93,7 @@ export class InputManager {
     getHoldDuration(action) {
         const now = performance.now();
         for (const [code, mappedAction] of Object.entries(this.mapping)) {
-            if (mappedAction === action && (this.liveKeys[code] || this.liveKeys[this.getCodeFromKey(code)])) {
+            if (mappedAction === action && (this.keys[code] || this.keys[this.getCodeFromKey(code)])) {
                 if (this.pressTimes[code]) {
                     return now - this.pressTimes[code];
                 }
@@ -157,5 +179,60 @@ export class InputManager {
     // Helper for legacy support if needed
     getCodeFromKey(key) {
         return key;
+    }
+
+    /**
+     * Poll Gamepad API and merge inputs into this.keys
+     */
+    pollGamepads() {
+        const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (const gp of gamepads) {
+            if (!gp) continue;
+
+            // Standard Gamepad Mapping (XInput Style)
+            // 0: A (Bottom) -> Enter (Action A)
+            // 1: B (Right) -> Shift (Action B / Attack)
+            // 2: X (Left) -> Q (Action L / Attack Mode)
+            // 3: Y (Top) -> E (Action Switch)
+            // 4: LB -> Q
+            // 5: RB -> E
+            // 8: Back -> Escape (Menu)
+            // 9: Start -> Backspace (Pause)
+            // 12: D-Pad Up -> ArrowUp
+            // 13: D-Pad Down -> ArrowDown
+            // 14: D-Pad Left -> ArrowLeft
+            // 15: D-Pad Right -> ArrowRight
+
+            const buttonMap = {
+                0: 'ShiftLeft', // A Button (Bottom) -> Action B (Attack)
+                1: 'Enter',     // B Button (Right)  -> Action A (Decide/Interact)
+                2: 'KeyQ',
+                3: 'KeyE',
+                4: 'KeyQ',
+                5: 'KeyE',
+                8: 'Escape',
+                9: 'Backspace',
+                12: 'ArrowUp',
+                13: 'ArrowDown',
+                14: 'ArrowLeft',
+                15: 'ArrowRight'
+            };
+
+            // Buttons
+            for (const [btnIndex, keyName] of Object.entries(buttonMap)) {
+                if (gp.buttons[btnIndex] && gp.buttons[btnIndex].pressed) {
+                    this.keys[keyName] = true;
+                }
+            }
+
+            // Axes (Left Stick)
+            // Axis 0: Horizontal (-1 Left, 1 Right)
+            // Axis 1: Vertical (-1 Up, 1 Down)
+            const deadzone = 0.5;
+            if (gp.axes[0] < -deadzone) this.keys['ArrowLeft'] = true;
+            if (gp.axes[0] > deadzone) this.keys['ArrowRight'] = true;
+            if (gp.axes[1] < -deadzone) this.keys['ArrowUp'] = true;
+            if (gp.axes[1] > deadzone) this.keys['ArrowDown'] = true;
+        }
     }
 }

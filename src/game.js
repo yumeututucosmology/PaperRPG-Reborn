@@ -9,6 +9,8 @@ import { MessageSystem } from './systems/MessageSystem.js';
 import { World } from './world/World.js';
 import { Player } from './entities/Player.js';
 import { NPC } from './entities/NPC.js';
+import { Arrow } from './entities/Arrow.js';
+import { Switch } from './entities/Switch.js';
 import * as THREE from 'three';
 
 /**
@@ -33,13 +35,29 @@ class Game {
         this.world = new World(this.renderSystem.scene);
 
         // --- キャラクター生成（ダブル主人公） ---
-        const p1 = new Player(this.renderSystem.scene, this.inputManager, this.world, this.assetManager, this.soundManager, './assets/player_stand.png', './assets/player_jump.png', ['./assets/player_walk1.png', './assets/player_walk2.png']);
-        const p2 = new Player(this.renderSystem.scene, this.inputManager, this.world, this.assetManager, this.soundManager, './assets/player2_stand.png', './assets/player2_jump.png', ['./assets/player2_walk1.png', './assets/player2_walk2.png']);
+        const p1 = new Player(this.renderSystem.scene, this.inputManager, this.world, this.assetManager, this.soundManager, './assets/player_stand.png', './assets/player_jump.png', ['./assets/player_walk1.png', './assets/player_walk2.png'], './assets/akane_weapon.png', null, 'sword');
+
+        // Player 2 (Reiko) - 弓 (Bow)
+        const p2 = new Player(
+            this.renderSystem.scene,
+            this.inputManager,
+            this.world,
+            this.assetManager,
+            this.soundManager,
+            './assets/player2_stand.png',
+            './assets/player2_jump.png',
+            ['./assets/player2_walk1.png', './assets/player2_walk2.png'],
+            './assets/reiko_weapon.png',    // Weapon Texture
+            './assets/reiko_arrow.png',     // Arrow Texture
+            'bow',                          // Weapon Type
+            (pos, vel, tex) => this.spawnArrow(pos, vel, tex) // onShoot Callback
+        );
 
         // P2が重ならないように少しずらす
         p2.container.position.x = -2.0;
 
         this.players = [p1, p2];
+        this.projectiles = []; // List of active projectiles (Arrows)
         this.activePlayerIndex = 0;
         this.player = this.players[0]; // 現在の操作キャラクター
 
@@ -67,6 +85,15 @@ class Game {
         // 看板の当たり判定を追加 (幅3m, 奥行2m, 高さ20m: ジャンプ等による乗り越え・めり込みを完全に防止)
         // プレイヤーが乗り越えられない高さに設定
         this.world.addObstacle(15, 15, 3.0, 2.0, 20.0);
+
+        // Floor Switch (X=30, Z=15) - Red (Initial: Up/Wall)
+        this.switch = new Switch(this.renderSystem.scene, new THREE.Vector3(30, 0, 15), this.soundManager, 0xff0000); // Red
+        this.switchCollider = this.world.addObstacle(30, 15, 1.6, 1.6, 1.4, true); // isWall=true
+
+        // Blue Switch (X=40, Z=15) - Blue (Initial: Down/Floor)
+        this.blueSwitch = new Switch(this.renderSystem.scene, new THREE.Vector3(40, 0, 15), this.soundManager, 0x0000ff); // Blue
+        this.blueSwitch.setPressed(true); // Initially pressed
+        this.blueSwitchCollider = this.world.addObstacle(40, 15, 1.6, 1.6, 0.2, false); // isWall=false, Height 0.2
 
         // タイマー・アニメーション関連
         this.clock = new THREE.Clock();
@@ -111,7 +138,7 @@ class Game {
         const deltaTime = Math.min(rawDelta, 0.05); // 最大でも20FPS相当の進行に留める
 
         // 1. 入力更新
-        this.inputManager.update();
+        this.handleInput();
 
         // メッセージ表示中はゲームロジックを停止
         if (this.messageSystem.isVisible) {
@@ -136,9 +163,68 @@ class Game {
         }
 
         // 3. ゲームロジック
+        this.updateSeparationMode(deltaTime);
+        this.checkInteractions();
+        this.updateEntities(deltaTime);
 
+        // 4. カメラ & 描画関連
+        this.updateCamera(deltaTime);
+        this.renderSystem.updateLightPosition(this.player.position);
+
+        this.players.forEach(p => p.updateBillboard(this.renderSystem.camera));
+        this.npc.update(this.renderSystem.camera, deltaTime);
+        this.mob.update(this.renderSystem.camera, deltaTime);
+        // --- Switch Logic (Seesaw) ---
+        // Red activation -> Blue Release
+        if (this.switch.update(this.players, this.projectiles)) {
+            // If Red gets pressed (from Up to Down)
+            if (this.blueSwitch.isPressed) {
+                this.blueSwitch.release(); // Blue goes Up
+
+                // Update Colliders
+                this.switchCollider.height = 0.2;
+                this.switchCollider.isWall = false;
+
+                this.blueSwitchCollider.height = 1.4;
+                this.blueSwitchCollider.isWall = true;
+            }
+        }
+
+        // Blue activation -> Red Release
+        if (this.blueSwitch.update(this.players, this.projectiles)) {
+            // If Blue gets pressed (from Up to Down)
+            if (this.switch.isPressed) {
+                this.switch.release(); // Red goes Up
+
+                // Update Colliders
+                this.blueSwitchCollider.height = 0.2;
+                this.blueSwitchCollider.isWall = false;
+
+                this.switchCollider.height = 1.4;
+                this.switchCollider.isWall = true;
+            }
+        }
+
+        this.debugSystem.update(this.player, this.inputManager);
+
+        // 描画実行
+        this.renderSystem.render();
+    }
+
+    /**
+     * 入力更新処理
+     */
+    handleInput() {
+        this.inputManager.update();
+    }
+
+    /**
+     * 分離モードのロジック更新
+     */
+    updateSeparationMode(deltaTime) {
         // Rボタン長押しによる分離行動切り替え (Separate Action)
         const holdDuration = this.inputManager.getHoldDuration('Switch');
+
         if (holdDuration > 1000) { // 1.0秒長押し
             // 分離モードONにする処理（既に分離している場合は何もしない）
             if (!this.isSeparated) {
@@ -148,30 +234,13 @@ class Game {
 
                     const msg = "Separation Mode: ON";
                     console.log(msg);
-                    // this.messageSystem.show(msg); 
                     this.soundManager.playSE('select');
 
-                    // 長押し成立時は入力を消費して、離した時のスイッチ暴発を防ぐ
-                    this.inputManager.consumeAction('Switch');
                     this.separationModeSwitched = true; // 今回の長押しでの切り替え済みフラグをON
 
                     // 分離時は全キャラの速度をゼロリセット（歩きっぱなし防止）
                     this.players.forEach(p => p.velocity.set(0, 0, 0));
                 }
-            }
-        } else {
-            // 長押し時間が足りない（離された、または押されていない）場合はフラグをリセット
-            // ただし、押し続けている間はリセットしないようにするため、
-            // getHoldDurationが0に戻った（＝離された）時のみリセットするのが望ましいが、
-            // ここでは簡易的に「1秒未満ならリセット」とすると、押し始めにリセットされるのでOK。
-            // しかし「押し続けている間」にリセットされると再発動してしまう。
-            // したがって、「押されていない」ことを確認する必要がある。
-
-            // InputManager側で押されているか確認するAPIが必要だが、
-            // getHoldDurationが0なら押されていないと判断できる。
-            if (holdDuration === 0) {
-                // ここでのリセットは削除し、リリース時に一括管理する
-                // this.separationModeSwitched = false; 
             }
         }
 
@@ -193,32 +262,38 @@ class Game {
 
                 const msg = "Separation Mode: OFF (Rejoined)";
                 console.log(msg);
-                // this.messageSystem.show(msg);
                 this.soundManager.playSE('select');
             }
         }
+    }
 
-        // 主人公切り替え (長押し成立時はconsumeされているので発動しない)
+    /**
+     * インタラクションとアクション判定
+     */
+    checkInteractions() {
+        // 主人公切り替え (長押し成立時はconsumeされている... ではなくフラグで制御)
         if (this.inputManager.isJustReleased('Switch')) {
             // 長押しによるモード切替が行われた直後のリリースなら、切り替え処理を行わない
             if (!this.separationModeSwitched) {
                 this.switchPlayer();
             }
-            // リリースされたのでフラグをリセット（ここでリセットすることで次の操作に備える）
-            // ただし、長押し判定のリセットタイミングと競合しないよう注意が必要だが、
-            // isJustReleasedは1フレームだけtrueになるので、このタイミングでリセットして問題ない。
-            // むしろここでリセットしないと、次回短押しの時にフラグが残ったままになる可能性がある？
-            // いや、短押しの場合はseparationModeSwitchedがtrueにならないので問題ない。
-            // 長押しの場合はここでリセットして、「長押し終了」とする。
+            // リリースされたのでフラグをリセット
             this.separationModeSwitched = false;
         }
 
-        // 看板とのインタラクション判定（プレイヤー更新の前に行い、入力があれば消費する）
+        // 看板とのインタラクション判定
         const dist = this.player.position.distanceTo(this.npc.mesh.position);
         if (dist < 3.0 && this.inputManager.isJustPressed('A')) {
             // 正面判定
             const npcPos = this.npc.mesh.position;
             const playerPos = this.player.position;
+            // NPCの向き(0,0,1)に対して、プレイヤーがどちらにいるか
+            // ここでは簡易的に「プレイヤーが看板の正面(Z軸プラス方向)にいるか」ではなく
+            // 「プレイヤーから見て看板が正面にあるか」の判定を行うべきだが、
+            // 元のロジックは dot(forward, toPlayer) > 0.5 なので
+            // 「看板の前方ベクトル」と「看板からプレイヤーへのベクトル」の内積。
+            // つまり「看板の前にプレイヤーがいる（後ろではない）」ことを判定している。
+
             const forward = new THREE.Vector3(0, 0, 1);
             const toPlayer = playerPos.clone().sub(npcPos).normalize();
             const dot = forward.dot(toPlayer);
@@ -232,7 +307,12 @@ class Game {
 
         // Mobとのインタラクション判定
         this.mob.checkInteraction(this.player, this.inputManager, this.messageSystem, this.soundManager, this.isSeparated, this.activePlayerIndex);
+    }
 
+    /**
+     * キャラクターの更新
+     */
+    updateEntities(deltaTime) {
         // プレイヤー更新（リーダーは入力あり、フォロワーは自動追従）
         this.players.forEach((p, index) => {
             if (index === this.activePlayerIndex) {
@@ -246,22 +326,25 @@ class Game {
             }
         });
 
-        // カメラ更新（プレイヤー移動後に行う）
-        this.updateCamera(deltaTime);
-
-        // ライト位置更新（影追従）
-        this.renderSystem.updateLightPosition(this.player.position);
-
-        // ビルボード角度更新（カメラ移動後に行う）
-        this.players.forEach(p => p.updateBillboard(this.renderSystem.camera));
-        this.npc.update(this.renderSystem.camera, deltaTime);
-        this.mob.update(this.renderSystem.camera, deltaTime);
-
-        // デバッグ表示更新
-        this.debugSystem.update(this.player, this.inputManager);
-
-        // 4. 描画
-        this.renderSystem.render();
+        // プロジェクタイル更新
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+            const p = this.projectiles[i];
+            p.update(deltaTime, this.renderSystem.camera);
+            if (!p.isActive) {
+                // Remove if needed (or if simple removal logic is in update, just splice)
+                // Arrow marks itself inactive on hit.
+                // We should splice it out if it is done.
+                // For now, let's keep it until it disposes itself? 
+                // Arrow.js disposes mesh in dispose().
+                if (!p.mesh.parent) { // If removed from scene
+                    this.projectiles.splice(i, 1);
+                }
+                // Or we can verify logic:
+                // Arrow.js sets isActive=false on hit.
+                // We can keep it for a while? Arrow.js removes mesh after 3s.
+                // So we check if mesh is still in scene?
+            }
+        }
     }
 
     /**
@@ -329,12 +412,22 @@ class Game {
         // ライト位置の更新（影追従）
         this.renderSystem.updateLightPosition(this.player.position);
     }
+
+    spawnArrow(pos, vel, tex) {
+        const arrow = new Arrow(this.renderSystem.scene, this.world, pos, vel, tex);
+        // Apply initial rotation immediately
+        if (this.renderSystem.camera) {
+            arrow.updateRotation(this.renderSystem.camera);
+        }
+        this.projectiles.push(arrow);
+    }
 }
 
 // エントリーポイント
 window.onload = () => {
     try {
         const game = new Game();
+        window.game = game; // Expose for debugging
         game.start();
     } catch (e) {
         console.error("Critical Game Error:", e);

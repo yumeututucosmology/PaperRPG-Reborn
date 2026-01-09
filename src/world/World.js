@@ -110,13 +110,42 @@ export class World {
      * @param {number} depth 奥行き (Z軸)
      * @param {number} height 高さ (Y軸)
      */
-    addObstacle(x, z, width, depth, height) {
-        this.colliders.push({
+    getGroundInfo(x, z) {
+        // Find highest ground and its properties
+        let highestY = -Infinity;
+        let isWall = false;
+
+        for (const c of this.colliders) {
+            if (x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ) {
+                if (c.height > highestY) {
+                    highestY = c.height;
+                    isWall = c.isWall || false;
+                }
+            }
+        }
+
+        return { height: highestY === -Infinity ? -100 : highestY, isWall };
+    }
+
+    /**
+     * 動的に障害物を追加する
+     * @param {number} x 中心X座標
+     * @param {number} z 中心Z座標
+     * @param {number} width 幅 (X軸)
+     * @param {number} depth 奥行き (Z軸)
+     * @param {number} height 高さ (Y軸)
+     * @param {boolean} isWall 登り判定を無効にする「壁」かどうか
+     */
+    addObstacle(x, z, width, depth, height, isWall = false) {
+        const collider = {
             minX: x - width / 2,
             maxX: x + width / 2,
             minZ: z - depth / 2,
             maxZ: z + depth / 2,
-            height: height
-        });
+            height: height,
+            isWall: isWall
+        };
+        this.colliders.push(collider);
+        return collider;
     }
 }

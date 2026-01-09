@@ -168,159 +168,82 @@ export class MenuSystem {
         // 3. スタイル定義（ファンタジー風テーマ + コントローラー）
         const style = document.createElement('style');
         style.textContent = `
-            /* ... (existing styles) ... */
             #menu-system {
-                /* ... */
-                font-family: 'M PLUS Rounded 1c', sans-serif;
-                color: #5d4037;
-            }
-            .menu-box {
-                /* ... */
-                position: relative;
-                /* ... */
-            }
-            
-            /* --- Game Controller CSS --- */
-            .gba-container {
-                position: relative;
-                width: 600px;
-                height: 350px;
-                background-color: #e0e0e0; /* GBA White/Grey */
-                border-radius: 40px 40px 60px 60px;
-                border: 4px solid #bdc3c7;
-                box-shadow: 0 10px 20px rgba(0,0,0,0.2), inset 0 -10px 20px rgba(0,0,0,0.1);
-                margin: 0 auto;
-            }
-            .gba-screen-area {
                 position: absolute;
-                top: 40px;
-                left: 50%;
-                transform: translateX(-50%);
-                width: 320px;
-                height: 200px;
-                background-color: #555;
-                border-radius: 15px 15px 40px 40px;
+                top: 0;
+                left: 0;
                 display: flex;
                 flex-direction: column;
                 justify-content: center;
                 align-items: center;
-                color: #fff;
-                box-shadow: inset 0 5px 10px rgba(0,0,0,0.5);
+                z-index: 2000;
+                font-family: 'M PLUS Rounded 1c', sans-serif;
+                color: #5d4037;
+                pointer-events: auto;
             }
-            .gba-screen {
-                width: 240px;
-                height: 160px;
-                background-color: #9ead86; /* Retro LCD green-ish */
-                border: 2px solid #333;
+            .menu-window {
+                position: relative;
+                background-color: #fdfbf7;
+                border: 4px solid #5d4037;
+                border-radius: 8px;
+                padding: 20px;
+                min-width: 320px;
+                max-width: 90%;
+                box-shadow: 0 10px 30px rgba(0,0,0,0.5);
                 display: flex;
-                justify-content: center;
-                align-items: center;
-                color: #000;
-                font-family: monospace;
+                flex-direction: column;
+                gap: 5px;
+            }
+            .menu-title {
+                font-size: 24px;
                 font-weight: bold;
+                border-bottom: 2px dashed #bdc3c7;
+                margin-bottom: 10px;
                 text-align: center;
-                padding: 10px;
+                color: #d35400;
             }
-            
-            /* Buttons */
-            .btn {
-                position: absolute;
+            .menu-item {
+                font-size: 18px;
+                padding: 8px 12px;
                 cursor: pointer;
-                transition: transform 0.1s;
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                font-weight: bold;
-                color: #fff;
-                text-shadow: 1px 1px 0 rgba(0,0,0,0.5);
-                box-shadow: 0 4px 0 #bbb, 0 5px 5px rgba(0,0,0,0.3);
-            }
-            .btn:active {
-                transform: translateY(4px);
-                box-shadow: 0 0 0 #bbb, 0 1px 2px rgba(0,0,0,0.3);
-            }
-            .btn.selected {
-                outline: 4px solid #ffcc00; /* Selection highlight */
-                animation: pulse 1s infinite;
-            }
-            @keyframes pulse {
-                0% { box-shadow: 0 0 0 0 rgba(255, 204, 0, 0.7); }
-                70% { box-shadow: 0 0 0 10px rgba(255, 204, 0, 0); }
-                100% { box-shadow: 0 0 0 0 rgba(255, 204, 0, 0); }
-            }
-
-            /* D-Pad */
-            .dpad {
-                position: absolute;
-                top: 100px;
-                left: 40px;
-                width: 120px;
-                height: 120px;
-            }
-            .dpad-btn {
-                position: absolute;
-                background-color: #555;
-                border: 1px solid #444;
-            }
-            .dpad-up { top: 0; left: 40px; width: 40px; height: 40px; border-radius: 5px 5px 0 0; }
-            .dpad-down { bottom: 0; left: 40px; width: 40px; height: 40px; border-radius: 0 0 5px 5px; }
-            .dpad-left { top: 40px; left: 0; width: 40px; height: 40px; border-radius: 5px 0 0 5px; }
-            .dpad-right { top: 40px; right: 0; width: 40px; height: 40px; border-radius: 0 5px 5px 0; }
-            .dpad-center { top: 40px; left: 40px; width: 40px; height: 40px; background-color: #555; z-index: 1;}
-
-            /* AB Buttons */
-            .btn-round {
-                width: 50px;
-                height: 50px;
-                border-radius: 50%;
-                background-color: #a0a0a0; /* Default Grey */
-            }
-            .btn-a { top: 80px; right: 30px; background-color: #e74c3c; /* Redish A */ }
-            .btn-b { top: 110px; right: 90px; background-color: #e74c3c; /* Redish B */ }
-
-            /* Start/Select */
-            .btn-pill {
-                width: 60px;
-                height: 20px;
-                border-radius: 10px;
-                background-color: #7f8c8d;
-                transform: rotate(-20deg);
-                font-size: 10px;
-                color: #ccc;
-            }
-            .btn-select { bottom: 40px; left: 200px; }
-            .btn-start { bottom: 40px; left: 280px; }
-
-            /* Shoulder Buttons */
-            .btn-shoulder {
-                width: 120px;
-                height: 30px;
-                background-color: #bdc3c7;
-                border-radius: 15px 15px 0 0;
-                top: -15px;
-                z-index: -1;
-            }
-            .btn-l { left: 40px; }
-            .btn-r { right: 40px; }
-
-            .key-label {
-                font-size: 14px;
-                color: #fff;
-                background: rgba(0,0,0,0.7);
-                padding: 2px 5px;
                 border-radius: 4px;
-                position: absolute;
-                white-space: nowrap;
-                pointer-events: none;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                background-color: rgba(255,255,255,0.5);
+                transition: all 0.2s;
+            }
+            .menu-item.selected {
+                background-color: #d35400;
+                color: white;
+                transform: translateX(10px);
+                box-shadow: 2px 2px 5px rgba(0,0,0,0.2);
+            }
+            .menu-item .marker {
+                display: none;
+                margin-right: 5px;
+            }
+            .menu-item.selected .marker {
+                display: inline;
+            }
+            .value {
+                font-weight: bold;
+                margin-left: 10px;
+            }
+            .restart-warning {
+                color: red;
+                font-size: 14px;
+                margin-top: 10px;
+                text-align: center;
+                display: none;
             }
         `;
-        // ... (rest of style appending)
 
         document.head.appendChild(style);
 
-        // 4. メニューボックス生成
+        // 4. メニューウィンドウ生成
         this.menuBox = document.createElement('div');
-        this.menuBox.className = 'menu-box';
+        this.menuBox.className = 'menu-window';
         this.container.appendChild(this.menuBox);
 
         // 再起動警告メッセージ
@@ -345,6 +268,10 @@ export class MenuSystem {
 
             this.container.style.width = width + 'px';
             this.container.style.height = height + 'px';
+
+            // Center menu container to match canvas
+            this.container.style.left = `${(window.innerWidth - width) / 2} px`;
+            this.container.style.top = `${(window.innerHeight - height) / 2} px`;
 
             // 高さ基準のスケーリング (基準: 1080p)
             if (this.menuBox) {
@@ -394,115 +321,53 @@ export class MenuSystem {
      * 描画処理（DOM更新）
      */
     render(inputManager) {
-        // HACK: inputManager is needed for key labels. 
-        // We will assume it's passed or available. 
-        // Since render is called from handleInput where inputManager is present, we can pass it.
-        // Or we can attach it to this instance if needed.
-        // For now let's hope we can get it or just render generic if missing.
-
         const menuData = this.menus[this.currentState];
         if (!menuData) return;
 
-        if (this.currentState === 'key_config') {
-            // Visual Controller Rendering
-            html = `
-                <div class="menu-title">${menuData.title}</div>
-                <div class="gba-container">
-                    <div class="btn btn-shoulder btn-l ${this.selectedIndex === 9 ? 'selected' : ''}">L: BACK</div>
-                    <div class="btn btn-shoulder btn-r ${this.selectedIndex === 6 ? 'selected' : ''}">R</div>
-                    
-                    <div class="gba-screen-area">
-                        <div class="gba-screen">
-                            ${this.bindingAction ? 'PRESS KEY...' : (menuData.items[this.selectedIndex].label || 'CONFIG')}
-                        </div>
-                        <div style="margin-top:5px;font-size:12px;color:#aaa;">Nintendo Game Boy Advance Style</div>
-                    </div>
+        // Use supplied inputManager or fallback to instance property
+        const mgr = inputManager || this.inputManager;
 
-                    <div class="dpad">
-                        <div class="dpad-center"></div>
-                        <div class="dpad-btn dpad-up ${this.selectedIndex === 0 ? 'selected' : ''}"><span style="margin-top:-5px">▲</span></div>
-                        <div class="dpad-btn dpad-down ${this.selectedIndex === 1 ? 'selected' : ''}"><span style="margin-bottom:-5px">▼</span></div>
-                        <div class="dpad-btn dpad-left ${this.selectedIndex === 2 ? 'selected' : ''}"><span style="margin-left:-5px">◀</span></div>
-                        <div class="dpad-btn dpad-right ${this.selectedIndex === 3 ? 'selected' : ''}"><span style="margin-right:-5px">▶</span></div>
-                    </div>
-
-                    <div class="btn btn-round btn-a ${this.selectedIndex === 4 ? 'selected' : ''}">A</div>
-                    <div class="btn btn-round btn-b ${this.selectedIndex === 5 ? 'selected' : ''}">B</div>
-
-                    <div class="btn btn-pill btn-select ${this.selectedIndex === 7 ? 'selected' : ''}">SELECT</div>
-                    <div class="btn btn-pill btn-start ${this.selectedIndex === 8 ? 'selected' : ''}">START</div>
-            `;
-
-            // Overlay Key Labels and Hit targets
-            // Loop through items to get key bindings
-            menuData.items.forEach((item, index) => {
-                if (item.actionName) {
-                    let keyLabel = '???';
-                    if (this.bindingAction === item.actionName) {
-                        keyLabel = '...';
-                    } else if (inputManager || this.inputManager) {
-                        const manager = inputManager || this.inputManager;
-                        keyLabel = manager.getKeyForAction(item.actionName);
-                    }
-
-                    // Position labels near buttons? 
-                    // Simple hack: append label span to specific button div if I could target it.
-                    // But here I'm generating HTML string.
-                    // I'll add separate label elements absolutely positioned corresponding to buttons.
-
-                    let posStyle = '';
-                    switch (index) {
-                        case 0: posStyle = 'top: 80px; left: 85px;'; break; // Up
-                        case 1: posStyle = 'top: 230px; left: 85px;'; break; // Down
-                        case 2: posStyle = 'top: 150px; left: 10px;'; break; // Left
-                        case 3: posStyle = 'top: 150px; left: 170px;'; break; // Right
-                        case 4: posStyle = 'top: 60px; right: 20px;'; break; // A
-                        case 5: posStyle = 'top: 90px; right: 150px;'; break; // B
-                        case 6: posStyle = 'top: -35px; right: 40px;'; break; // R (Switch)
-                        case 7: posStyle = 'bottom: 20px; left: 200px;'; break; // Select
-                        case 8: posStyle = 'bottom: 20px; left: 280px;'; break; // Start (Reset)
-                        case 9: posStyle = 'top: -35px; left: 40px;'; break; // L (Back)
-                    }
-
-                    if (item.label === 'RESET') keyLabel = 'RESET'; // Special case
-
-                    html += `<div class="key-label" style="${posStyle}">${keyLabel}</div>`;
-                } else {
-                    // Back / Reset labels
-                    if (index === 8) html += `<div class="key-label" style="bottom: 20px; left: 280px;">RESET</div>`;
-                }
-            });
-
-            html += `</div>`; // Close container
-            this.menuBox.innerHTML = html;
-            return;
-        }
-
-        // Standard List Rendering (for other menus)
         let html = `<div class="menu-title">${menuData.title}</div>`;
 
         menuData.items.forEach((item, index) => {
-            // ... (existing list rendering logic) ...
             const isSelected = index === this.selectedIndex;
             const selectedClass = isSelected ? 'selected' : '';
 
             let valueDisplay = '';
-            let icon = '';
 
-            let label = item.dynamicLabel ? item.dynamicLabel() : item.label;
-
-            // スライダー表示
+            // Slider display
             if (item.type === 'slider' && this.soundManager) {
                 const vol = Math.floor(this.soundManager.volume[item.param] * 100);
-                valueDisplay = `<span class="slider-value">♪ ${vol}%</span>`;
-                icon = this.soundManager.isMuted(item.param) ? ' 🔇' : '';
+                const icon = this.soundManager.isMuted(item.param) ? ' 🔇' : '';
+                valueDisplay = `<span class="value">♪ ${vol}%${icon}</span>`;
             }
+            // Key config display
+            else if (item.actionName && mgr && mgr.mapping) {
+                // Find key code for action
+                let keyCode = '---';
+                if (this.bindingAction === item.actionName) {
+                    keyCode = 'PRESS KEY...';
+                } else {
+                    const foundEntry = Object.entries(mgr.mapping).find(([k, v]) => v === item.actionName);
+                    if (foundEntry) keyCode = foundEntry[0];
+                }
+                valueDisplay = `<span class="value">[${keyCode}]</span>`;
+            }
+            // Dynamic Label (e.g. Resolution)
+            else if (item.dynamicLabel) {
+                // Dynamic label replaces the main label usually, or appended?
+                // Current logic supports item.dynamicLabel() returning full string
+                // But in the loop below we use item.label.
+                // Let's use dynamic label if available as the Label
+            }
+
+            let label = item.dynamicLabel ? item.dynamicLabel() : item.label;
 
             html += `
                 <div class="menu-item ${selectedClass}">
                     <div style="display: flex; align-items: center;">
-                        <span class="icon-marker">✨</span>
-                        <span>${label}${icon}</span>
+                        <span class="marker">▶</span>
+                        <span>${label}</span>
                     </div>
                     ${valueDisplay}
                 </div>
@@ -510,6 +375,15 @@ export class MenuSystem {
         });
 
         this.menuBox.innerHTML = html;
+
+        // Re-append restart message if needed logic (it was child of menuBox previously)
+        // Actually initUI appended restartMessage to menuBox.
+        // overwrite innerHTML kills it.
+        // We should append it again or keep it outside.
+        // Simplified: just append it to menuBox after html
+        if (this.restartMessage) {
+            this.menuBox.appendChild(this.restartMessage);
+        }
     }
 
     /**

@@ -5,7 +5,7 @@ import * as THREE from 'three';
  * マリオ風の2Dビルボードキャラクターを管理し、移動・物理演算・入力処理を行うクラス。
  */
 export class Player {
-    constructor(scene, inputManager, world, assetManager, soundManager, texturePath = './assets/player_stand.png', jumpTexturePath = './assets/player_jump.png', walkTexturePaths = []) {
+    constructor(scene, inputManager, world, assetManager, soundManager, texturePath = './assets/player_stand.png', jumpTexturePath = './assets/player_jump.png', walkTexturePaths = [], weaponTexturePath = null, arrowTexturePath = null, weaponType = 'sword', onShoot = null) {
         this.scene = scene;
         this.inputManager = inputManager;
         this.world = world;
@@ -14,6 +14,11 @@ export class Player {
         this.texturePath = texturePath;
         this.jumpTexturePath = jumpTexturePath;
         this.walkTexturePaths = walkTexturePaths;
+        this.weaponTexturePath = weaponTexturePath;
+        this.arrowTexturePath = arrowTexturePath;
+        this.weaponType = weaponType; // 'sword' or 'bow'
+        this.onShoot = onShoot;
+        this.canAttack = (weaponType !== 'none');
 
         // --- プレイヤーコンテナの初期化 ---
         // 3D空間上の論理的な足元位置を表すコンテナ
@@ -47,6 +52,7 @@ export class Player {
         this.gravity = 150.0;
         this.jumpForce = 36.75; // 高さ4.5mに到達するための初速
         this.isGrounded = false;
+        this.wasGrounded = false;
 
         // カメラ追従用の地面高さキャッシュ
         this.currentGroundHeight = 0.0;
@@ -66,12 +72,30 @@ export class Player {
         this.baseStepInterval = 0.45;
 
         // --- 攻撃（剣）セットアップ ---
-        const swordGeo = new THREE.BoxGeometry(0.2, 2.0, 0.1);
-        const swordMat = new THREE.MeshStandardMaterial({ color: 0xcccccc });
+        // --- 攻撃（剣）セットアップ ---
+        // 剣のホルダー（ビルボード用）
+        this.swordHolder = new THREE.Group();
+        this.swordHolder.position.copy(this.mesh.position); // メッシュと同じ位置（中心）
+        this.container.add(this.swordHolder);
+
+        // 剣のピボット（回転軸）を作成
+        this.swordPivot = new THREE.Group();
+        this.swordPivot.position.set(0.8, -0.3, 0.1); // Adjusted to hand position (pivot at handle)
+        this.swordPivot.rotation.z = Math.PI / 4; // 初期角度（構え）
+        this.swordPivot.visible = false;
+        this.swordHolder.add(this.swordPivot);
+
+        // 剣の本体（見た目）
+        // ピボットの中心から上に伸びるように配置
+        const swordGeo = new THREE.PlaneGeometry(0.5, 2.0);
+        const swordMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            side: THREE.DoubleSide,
+            transparent: true
+        });
         this.swordMesh = new THREE.Mesh(swordGeo, swordMat);
-        this.swordMesh.position.set(0.8, 2.5, 0.5);
-        this.swordMesh.visible = false;
-        this.container.add(this.swordMesh);
+        this.swordMesh.position.set(0, 1.0, 0); // 中心を(0,0)から(0,1.0)にずらすことで、ピボットが持ち手になる
+        this.swordPivot.add(this.swordMesh);
 
         // 攻撃ステート
         this.isAttacking = false;
@@ -129,6 +153,14 @@ export class Player {
             load('jump', this.jumpTexturePath)
         ];
 
+        // 武器テクスチャの読み込み
+        if (this.weaponTexturePath) {
+            promises.push(load('weapon', this.weaponTexturePath));
+        }
+        if (this.arrowTexturePath) {
+            promises.push(load('arrow', this.arrowTexturePath));
+        }
+
         // 歩行テクスチャの読み込み
         if (this.walkTexturePaths && this.walkTexturePaths.length > 0) {
             this.walkTexturePaths.forEach((path, index) => {
@@ -139,6 +171,33 @@ export class Player {
         Promise.all(promises).then(() => {
             // 初期テクスチャ適用
             this.setTexture('stand');
+
+            // 武器テクスチャ適用
+            if (this.textures['weapon'] && this.swordMesh) {
+                this.swordMesh.material.map = this.textures['weapon'].texture;
+                this.swordMesh.material.transparent = true;
+                this.swordMesh.material.needsUpdate = true;
+
+                // アスペクト比を反映（高さ2.0基準）
+                const aspect = this.textures['weapon'].aspect;
+                this.swordMesh.scale.x = aspect; // Plane(0.5, 2.0)の初期幅0.5を基準にする場合は少し計算が必要だが、ここではScaleで調整
+                // ただし、元のGeometryが(0.5, 2.0)なのでアスペクト比が0.25。
+                // 画像のアスペクト比に合わせて幅を調整するほうが自然。
+                // ここでは単純にMapを割り当てるに留めるか、形状合わせを行うか。
+                // 形状合わせを行う: Height 2.0 固定なら、Width = 2.0 * aspect
+                // 元のGeometry Width 0.5。Scale X = (2.0 * aspect) / 0.5 = 4.0 * aspect
+                // アスペクト比を反映
+                this.swordMesh.scale.x = 4.0 * aspect;
+
+                if (this.weaponType === 'sword') {
+                    // 剣(竹刀)の場合：持ち手(左端)をピボット(X=0)に合わせる
+                    // Mesh Width = 0.5 * scale.x -> Offset = Width / 2
+                    this.swordMesh.position.set(0.25 * this.swordMesh.scale.x, 0, 0);
+                } else {
+                    // 弓などの場合：中心をピボット(X=0, Y=0)に合わせる
+                    this.swordMesh.position.set(0, 0, 0);
+                }
+            }
 
             // マテリアル設定（初回のみ）
             this.mesh.material.transparent = true;
@@ -330,22 +389,90 @@ export class Player {
      * 攻撃アニメーションの更新
      */
     updateAttack(deltaTime) {
-        if (!this.isAttacking) return;
+        if (this.isAttacking) {
+            this.attackTimer += deltaTime;
+            const progress = Math.min(this.attackTimer / this.ATTACK_DURATION, 1.0);
 
-        this.attackTimer += deltaTime;
-        const progress = Math.min(this.attackTimer / this.ATTACK_DURATION, 1.0);
+            // アニメーション設定: 縦90度(PI/2)から真横(0)へ右回転
+            const startAngle = Math.PI / 2; // 90度 (垂直)
+            const endAngle = 0;             // 0度 (水平)
 
-        // 剣を振る動き（45度から-90度へ）
-        const startAngle = Math.PI / 4;
-        const endAngle = -Math.PI / 2;
-        const currentAngle = startAngle + (endAngle - startAngle) * progress;
+            // イージングを入れて自然な振りにする (easeOutCubic)
+            const p = 1 - Math.pow(1 - progress, 3);
+            const currentAngle = startAngle + (endAngle - startAngle) * p;
 
-        this.swordMesh.rotation.z = currentAngle;
+            this.swordPivot.rotation.z = currentAngle;
 
-        // 終了判定
-        if (progress >= 1.0) {
-            this.isAttacking = false;
-            this.swordMesh.visible = false;
+            // 終了判定
+            if (progress >= 1.0) {
+                this.isAttacking = false;
+                this.swordPivot.visible = false;
+            }
+        } else if (this.isAiming) {
+            // 弓を構えている状態
+            this.aimDuration += deltaTime;
+            this.swordPivot.rotation.z = 0; // 水平に構える
+            this.swordPivot.visible = true;
+
+            // 1秒経過でチャージ完了エフェクト
+            if (this.aimDuration >= 1.0 && !this.chargeEffectTriggered) {
+                this.chargeEffectTriggered = true;
+                this.showChargeEffect();
+            }
+        }
+
+        // Update Charge Effect Animation
+        if (this.chargeEffectMesh) {
+            this.chargeEffectTimer += deltaTime;
+            if (this.chargeEffectTimer < 0.5) {
+                const s = 1.0 + this.chargeEffectTimer * 2.0; // Scale up
+                this.chargeEffectMesh.scale.set(s, s, s);
+                this.chargeEffectMesh.material.opacity = 1.0 - (this.chargeEffectTimer / 0.5); // Fade out
+            } else {
+                this.removeChargeEffect();
+            }
+        }
+    }
+
+    startAim() {
+        if (this.isAttacking || this.isAiming) return;
+        this.isAiming = true;
+        this.aimDuration = 0;
+        this.chargeEffectTriggered = false; // Reset trigger
+        // 構え音?
+    }
+
+    showChargeEffect() {
+        if (this.chargeEffectMesh) this.removeChargeEffect();
+
+        // Create a simple star/sparkle shape (Plane)
+        const geometry = new THREE.PlaneGeometry(1.0, 1.0);
+        const material = new THREE.MeshBasicMaterial({
+            color: 0xFFFF00, // Yellow
+            transparent: true,
+            opacity: 1.0,
+            side: THREE.DoubleSide
+        });
+
+        this.chargeEffectMesh = new THREE.Mesh(geometry, material);
+        // Position at tip of bow/sword?
+        // Adjusted to be closer to player/bow center (was overlapping poorly)
+        this.chargeEffectMesh.position.set(0.6, 0, 0.1);
+        this.swordPivot.add(this.chargeEffectMesh);
+
+        this.chargeEffectTimer = 0;
+
+        if (this.soundManager) {
+            this.soundManager.playSE('select'); // Use 'select' sound as placeholder for sparkle
+        }
+    }
+
+    removeChargeEffect() {
+        if (this.chargeEffectMesh) {
+            if (this.chargeEffectMesh.parent) this.chargeEffectMesh.parent.remove(this.chargeEffectMesh);
+            this.chargeEffectMesh.geometry.dispose();
+            this.chargeEffectMesh.material.dispose();
+            this.chargeEffectMesh = null;
         }
     }
 
@@ -353,13 +480,54 @@ export class Player {
      * 攻撃開始（現在未使用だがロジックは保持）
      */
     startAttack() {
-        if (this.isAttacking) return;
-        this.isAttacking = true;
-        this.attackTimer = 0;
-        this.swordMesh.visible = true;
+        if (this.isAttacking || this.isAiming) return;
 
-        if (this.soundManager) {
-            this.soundManager.playSE('sword');
+        if (this.weaponType === 'sword') {
+            this.isAttacking = true;
+            this.attackTimer = 0;
+            this.swordPivot.visible = true;
+
+            if (this.soundManager) {
+                this.soundManager.playSE('sword');
+            }
+        }
+    }
+
+
+
+    fireBow() {
+        if (!this.isAiming) return;
+
+        // 1秒未満のチャージでは発射不可
+        if (this.aimDuration < 1.0) {
+            this.isAiming = false;
+            this.swordPivot.visible = false;
+            return;
+        }
+
+        this.isAiming = false;
+        this.swordPivot.visible = false;
+
+        // Fire Arrow
+        if (this.onShoot && this.textures['arrow']) {
+            const spawnPos = this.container.position.clone();
+            spawnPos.y += 2.25; // Center height
+            // Offset slightly forward
+            // Check facing direction
+            const facing = Math.sign(this.mesh.scale.x) || 1;
+            spawnPos.x += facing * 1.0;
+
+            // Velocity: Parabola (Yamunari)
+            // Forward + Up
+            const force = 16.0; // Forward speed (Double of 8.0)
+            const upForce = 10.0; // Upward kick (Double of 5.0)
+            const vel = new THREE.Vector3(facing * force, upForce, 0);
+
+            this.onShoot(spawnPos, vel, this.textures['arrow'].texture);
+
+            if (this.soundManager) {
+                this.soundManager.playSE('shoot') || this.soundManager.playSE('jump'); // Fallback
+            }
         }
     }
 
@@ -367,15 +535,33 @@ export class Player {
      * 入力処理
      */
     handleInput(deltaTime) {
-        // 攻撃中は移動不可
-        if (this.isAttacking && this.isGrounded) {
+
+
+        // 1. ダッシュ入力判定
+        this.processDashInput();
+
+        // 攻撃入力 (Bボタン) - 接地時かつ攻撃可能な場合のみ
+        if (this.isGrounded && this.canAttack) {
+            if (this.weaponType === 'sword') {
+                if (this.inputManager.isJustPressed('B')) {
+                    this.startAttack();
+                }
+            } else if (this.weaponType === 'bow') {
+                if (this.inputManager.isDown('B')) {
+                    this.startAim();
+                }
+                if (this.inputManager.isJustReleased('B')) {
+                    this.fireBow();
+                }
+            }
+        }
+
+        // 攻撃・構え中は移動・ジャンプ不可
+        if ((this.isAttacking || this.isAiming) && this.isGrounded) {
             this.velocity.x = 0;
             this.velocity.z = 0;
             return;
         }
-
-        // 1. ダッシュ入力判定
-        this.processDashInput();
 
         // 2. 移動方向の計算
         const moveDir = this.processMovementInput();
@@ -443,6 +629,8 @@ export class Player {
             return;
         }
 
+
+
         ['Up', 'Down', 'Left', 'Right'].forEach(dir => {
             if (this.inputManager.isJustPressed(dir)) {
                 const now = performance.now();
@@ -459,10 +647,13 @@ export class Player {
      * 物理演算（重力・衝突判定）
      */
     updatePhysics(deltaTime) {
+        this.wasGrounded = this.isGrounded;
+
         // --- 1. 水平移動と壁当たり判定 ---
         const moveStep = this.velocity.clone().multiplyScalar(deltaTime);
         const currentFeetY = this.position.y;
-        const maxStepHeight = 0.9;
+        const maxStepHeight = 0.3; // 壁登り制限（スイッチに乗れないように）
+        const maxLandingTolerance = 4.0; // 着地補正（高速落下時やすり抜け時の復帰用）
         const bodyRadius = 1.05;
 
         // 壁判定関数
@@ -472,12 +663,25 @@ export class Player {
                 { x: x + bodyRadius, z: z - bodyRadius },
                 { x: x - bodyRadius, z: z + bodyRadius },
                 { x: x - bodyRadius, z: z - bodyRadius },
-                { x: x, z: z } // 中心点もチェック（小さい障害物のすり抜け防止）
+                { x: x, z: z + bodyRadius }, // 前
+                { x: x, z: z - bodyRadius }, // 後
+                { x: x + bodyRadius, z: z }, // 右
+                { x: x - bodyRadius, z: z }, // 左
+                { x: x, z: z } // 中心
             ];
 
             for (const c of corners) {
-                const h = this.world.getGroundHeight(c.x, c.z);
-                // 足元の高さより急激に高い場所は「壁」とみなす
+                // Use getGroundInfo to check for Walls
+                const info = this.world.getGroundInfo(c.x, c.z);
+                const h = info.height;
+
+                // 1. Wall Check (isWall=true なら段差許容なしでブロック)
+                if (info.isWall && h > currentFeetY + 0.01) { // 僅かな浮きも許容しない
+                    return false;
+                }
+
+                // 2. Standard Slope/Stair Check
+                // 足元の高さより急激に高い場所は「壁」とみなす (登り制限)
                 if (h > currentFeetY + maxStepHeight) {
                     return false;
                 }
@@ -485,9 +689,9 @@ export class Player {
             return true;
         };
 
-        // 移動処理ヘルパー（Substepping）: 高速移動時のすり抜け防止
+        // ... (省略: moveAxis) ...
         const moveAxis = (axis, amount) => {
-            const stepSize = 0.5; // 0.5m刻みでチェック
+            const stepSize = 0.1; // Reduced from 0.5 to prevent tunneling through small objects
             const steps = Math.ceil(Math.abs(amount) / stepSize);
             const inc = amount / steps;
 
@@ -498,7 +702,7 @@ export class Player {
                 if (isSafe(checkX, checkZ)) {
                     this.position[axis] += inc;
                 } else {
-                    this.velocity[axis] = 0; // 壁に衝突
+                    this.velocity[axis] = 0;
                     break;
                 }
             }
@@ -513,7 +717,7 @@ export class Player {
         // --- 2. 接地判定と吸い付き処理 (Ground Snapping) ---
         // 5点サンプリングで最も高い地面を足場とする
         const getH = (ox, oz) => this.world.getGroundHeight(this.position.x + ox, this.position.z + oz);
-        const checkRadius = bodyRadius * 0.8;
+        const checkRadius = 0.1; // Reduced from bodyRadius * 0.8 to prevent climbing walls
 
         const floorHeight = Math.max(
             getH(0, 0),
@@ -523,11 +727,10 @@ export class Player {
             getH(0, checkRadius)
         );
 
-        // 吸い付き判定（階段や坂道を降りるときに浮かないようにする）
+        // 吸い付き判定
         let snapped = false;
         if (this.isGrounded && this.velocity.y <= 0) {
-            const snapThreshold = 2.0; // 吸い付きを行う最大段差
-            // 現在位置が地面より高く、かつ閾値以内なら強制的に接地させる
+            const snapThreshold = 2.0;
             if (this.position.y > floorHeight && (this.position.y - floorHeight) <= snapThreshold) {
                 this.position.y = floorHeight;
                 this.velocity.y = 0;
@@ -537,7 +740,6 @@ export class Player {
         }
 
         // --- 3. 垂直移動（重力） ---
-        // 吸い付きが行われなかった場合のみ重力を適用
         if (!snapped) {
             this.velocity.y -= this.gravity * deltaTime;
             const yStep = this.velocity.y * deltaTime;
@@ -546,7 +748,8 @@ export class Player {
             // --- 4. 着地判定 ---
             // 落下中で、かつ地面の高さ以下になったら着地
             if (this.position.y <= floorHeight && this.velocity.y <= 0) {
-                if (this.position.y > floorHeight - maxStepHeight) {
+                // 着地補正範囲内なら着地させる
+                if (this.position.y > floorHeight - maxLandingTolerance) {
                     this.position.y = floorHeight;
                     this.velocity.y = 0;
                     this.isGrounded = true;
@@ -604,6 +807,14 @@ export class Player {
     updateBillboard(camera) {
         if (camera) {
             this.mesh.quaternion.copy(camera.quaternion);
+            if (this.swordHolder) {
+                this.swordHolder.quaternion.copy(camera.quaternion);
+
+                // 体の向きに合わせて竹刀も反転（左向きならXスケールを-1に）
+                const facing = Math.sign(this.mesh.scale.x) || 1;
+                // 元のスケール(1 or -1)を維持しつつ反転
+                this.swordHolder.scale.x = facing;
+            }
         }
     }
 }

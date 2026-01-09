@@ -53,6 +53,9 @@ export class RenderSystem {
 
         // Resize Handler
         window.addEventListener('resize', () => this.onResize());
+
+        // Initial Layout
+        this.onResize();
     }
 
     calculateLayout() {
@@ -76,6 +79,13 @@ export class RenderSystem {
         this.camera.aspect = 16 / 9;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(this.width, this.height);
+
+        // Center the canvas
+        const canvas = this.renderer.domElement;
+        canvas.style.position = 'absolute';
+        canvas.style.left = `${(window.innerWidth - this.width) / 2}px`;
+        canvas.style.top = `${(window.innerHeight - this.height) / 2}px`;
+        canvas.style.display = 'block';
 
         // Re-apply resolution scale as window size changed
         this.updatePixelRatio();
